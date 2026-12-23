@@ -7,7 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		02967A629561BDE891A14BE2 /* Bell.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 3676706FFB29FDE0FF809D07 /* Bell.mp3 */; };
 		22467614045647C5EC791759 /* BigTimerDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = C114225083DF0F37B6718FAF /* BigTimerDisplay.swift */; };
 		2A2EA5086527FDA8D9509E64 /* TimerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8D58394B9447698236732F4 /* TimerEngine.swift */; };
 		3BEADF03076831C9E1C48905 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AE151690AD3C0FB882C95CF /* HomeView.swift */; };
@@ -40,7 +39,6 @@
 		0C5D8ABD59ED2A1B3EED4921 /* GrappleTimerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrappleTimerApp.swift; sourceTree = "<group>"; };
 		225190464A1728F1745F79F3 /* Clackers.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = Clackers.wav; sourceTree = "<group>"; };
 		310CCED48443F3FA5AD3F344 /* AudioCue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioCue.swift; sourceTree = "<group>"; };
-		3676706FFB29FDE0FF809D07 /* Bell.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = Bell.mp3; sourceTree = "<group>"; };
 		4803D120D562EB5149FF3367 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		4ADA46D892D255F3357F4E73 /* ConfigStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigStore.swift; sourceTree = "<group>"; };
 		53404CDFF511FDAFDC4478B8 /* SessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionView.swift; sourceTree = "<group>"; };
@@ -190,7 +188,6 @@
 			isa = PBXGroup;
 			children = (
 				C2B90C1501D166B88FDD7E5F /* Assets.xcassets */,
-				3676706FFB29FDE0FF809D07 /* Bell.mp3 */,
 				EE2697C0F1596CC25EE315AF /* Bell.wav */,
 				225190464A1728F1745F79F3 /* Clackers.wav */,
 				DE139FB04385A99B91CC5738 /* Horn.wav */,
@@ -280,7 +277,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				DC4BEE64F99351B4244A1963 /* Assets.xcassets in Resources */,
-				02967A629561BDE891A14BE2 /* Bell.mp3 in Resources */,
 				4AD53BE5F34A8ACB9A9CF825 /* Bell.wav in Resources */,
 				582B8BDC1BF1569BABE1D13B /* Clackers.wav in Resources */,
 				B1D854AFD4661465FBF51F66 /* Horn.wav in Resources */,
@@ -365,7 +361,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
@@ -389,15 +385,13 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Grapple Timer";
 				INFOPLIST_KEY_LSApplicationQueriesSchemes = spotify;
-				INFOPLIST_KEY_NSUserActivityTypes = StartBJJTimerIntent;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UIBackgroundModes = audio;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				"INFOPLIST_KEY_UISupportedInterfaceOrientations~ipad" = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.1.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -478,7 +472,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = "";
 				ENABLE_NS_ASSERTIONS = NO;
@@ -496,15 +490,13 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Grapple Timer";
 				INFOPLIST_KEY_LSApplicationQueriesSchemes = spotify;
-				INFOPLIST_KEY_NSUserActivityTypes = StartBJJTimerIntent;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UIBackgroundModes = audio;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				"INFOPLIST_KEY_UISupportedInterfaceOrientations~ipad" = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.1.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.yourcompany.GrappleTimer;
@@ -520,8 +512,9 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = GrappleTimer/GrappleTimer.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = 5CVYV4ENJX;
 				INFOPLIST_FILE = GrappleTimer/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Grapple Timer";
@@ -535,6 +528,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.BenReeve.GrappleTimer;
 				PRODUCT_NAME = GrappleTimer;
 				SDKROOT = iphoneos;
@@ -548,8 +542,9 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = GrappleTimer/GrappleTimer.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = 5CVYV4ENJX;
 				INFOPLIST_FILE = GrappleTimer/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Grapple Timer";
@@ -563,6 +558,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.BenReeve.GrappleTimer;
 				PRODUCT_NAME = GrappleTimer;
 				SDKROOT = iphoneos;

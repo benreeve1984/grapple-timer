@@ -1,253 +1,196 @@
 import Foundation
 import AVFoundation
-import CoreHaptics
 import UIKit
 
+/// Plays the bell, horn, clackers and countdown ticks.
+///
+/// The audio session mixes with other apps and ducks them, but it is only active while a
+/// cue is sounding. Background music therefore dips for the cue and returns to full volume
+/// straight afterwards, instead of staying quiet for as long as the app is open.
 @MainActor
-final class AudioCue: ObservableObject {
+final class AudioCue {
     static let shared = AudioCue()
-    
-    private var audioPlayer: AVAudioPlayer?
-    private var clapperPlayer: AVAudioPlayer?
-    private var hornPlayer: AVAudioPlayer?
-    private var bellPlayer: AVAudioPlayer?
-    private var hapticEngine: CHHapticEngine?
-    private var audioSession: AVAudioSession?
-    
-    @Published var isHapticsAvailable: Bool = false
-    
-    private init() {
-        setupAudioSession()
-        setupHaptics()
-        preloadSounds()
-    }
-    
-    private func setupAudioSession() {
-        audioSession = AVAudioSession.sharedInstance()
-        
-        do {
-            // Use duckOthers to lower background music volume when playing our sounds
-            try audioSession?.setCategory(.playback, mode: .default, options: [.mixWithOthers, .duckOthers])
-            try audioSession?.setActive(true)
-        } catch {
-            print("Failed to setup audio session: \(error)")
-        }
-    }
-    
-    private func setupHaptics() {
-        guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else {
-            isHapticsAvailable = false
-            return
-        }
-        
-        do {
-            hapticEngine = try CHHapticEngine()
-            try hapticEngine?.start()
-            isHapticsAvailable = true
-            
-            hapticEngine?.stoppedHandler = { [weak self] reason in
-                print("Haptic engine stopped: \(reason)")
-                self?.isHapticsAvailable = false
-            }
-            
-            hapticEngine?.resetHandler = { [weak self] in
-                print("Haptic engine reset")
-                do {
-                    try self?.hapticEngine?.start()
-                    self?.isHapticsAvailable = true
-                } catch {
-                    print("Failed to restart haptic engine: \(error)")
-                }
-            }
-        } catch {
-            print("Failed to create haptic engine: \(error)")
-            isHapticsAvailable = false
-        }
-    }
-    
-    private func preloadSounds() {
-        if let clapperURL = Bundle.main.url(forResource: "Clackers", withExtension: "wav") {
-            do {
-                clapperPlayer = try AVAudioPlayer(contentsOf: clapperURL)
-                clapperPlayer?.prepareToPlay()
-                clapperPlayer?.volume = 0.8
-            } catch {
-                print("Failed to load clapper sound: \(error)")
-            }
-        }
-        
-        if let hornURL = Bundle.main.url(forResource: "Horn", withExtension: "wav") {
-            do {
-                hornPlayer = try AVAudioPlayer(contentsOf: hornURL)
-                hornPlayer?.prepareToPlay()
-                hornPlayer?.volume = 1.0
-            } catch {
-                print("Failed to load horn sound: \(error)")
-            }
-        }
-        
-        if let bellURL = Bundle.main.url(forResource: "Bell", withExtension: "wav") {
-            do {
-                bellPlayer = try AVAudioPlayer(contentsOf: bellURL)
-                bellPlayer?.prepareToPlay()
-                bellPlayer?.volume = 0.8
-            } catch {
-                print("Failed to load bell sound: \(error)")
-            }
-        }
-    }
-    
-    func playClapper() {
-        clapperPlayer?.play()
-        triggerHaptic(intensity: 0.8, sharpness: 0.7)
-    }
-    
-    func playHorn() {
-        hornPlayer?.play()
-        triggerHaptic(intensity: 1.0, sharpness: 1.0, duration: 0.5)
-    }
-    
-    func playBell() {
-        bellPlayer?.play()
-        triggerHaptic(intensity: 0.7, sharpness: 0.8, duration: 0.3)
-    }
-    
-    func playPhaseTransition() {
-        triggerHaptic(intensity: 0.6, sharpness: 0.5)
-    }
-    
-    func playStartCountdown() {
-        triggerHaptic(intensity: 0.4, sharpness: 0.8, duration: 0.1)
-    }
-    
-    func triggerHaptic(intensity: Float = 0.5, sharpness: Float = 0.5, duration: TimeInterval = 0.2) {
-        guard isHapticsAvailable, let hapticEngine = hapticEngine else {
-            UIImpactFeedbackGenerator(style: intensity > 0.7 ? .heavy : .medium).impactOccurred()
-            return
-        }
-        
-        do {
-            let hapticIntensity = CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity)
-            let hapticSharpness = CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness)
-            
-            let event = CHHapticEvent(
-                eventType: .hapticTransient,
-                parameters: [hapticIntensity, hapticSharpness],
-                relativeTime: 0
-            )
-            
-            let pattern = try CHHapticPattern(events: [event], parameters: [])
-            let player = try hapticEngine.makePlayer(with: pattern)
-            
-            try player.start(atTime: 0)
-        } catch {
-            print("Failed to play haptic: \(error)")
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        }
-    }
-    
-    func prepareForSession() {
-        do {
-            try audioSession?.setActive(true)
-            try hapticEngine?.start()
-        } catch {
-            print("Failed to prepare audio/haptics for session: \(error)")
-        }
-    }
-    
-    func endSession() {
-        // Stop haptics first
-        hapticEngine?.stop()
-        
-        // Keep audio session active to not interrupt background music
-        // We're using mixWithOthers so we don't need to deactivate
-    }
-}
 
-@MainActor
-final class AudioSessionManager: ObservableObject {
-    static let shared = AudioSessionManager()
-    
-    private var audioSession: AVAudioSession
-    private var wasPlayingBeforeInterruption = false
-    
-    var onInterruptionBegan: (() -> Void)?
-    var onInterruptionEnded: ((Bool) -> Void)?
-    
+    private let audioSession = AVAudioSession.sharedInstance()
+
+    private var bellPlayer: AVAudioPlayer?
+    private var hornPlayer: AVAudioPlayer?
+    private var clapperPlayer: AVAudioPlayer?
+    private var tickPlayer: AVAudioPlayer?
+
+    private var releaseDeadline = Date.distantPast
+    private var releaseTask: Task<Void, Never>?
+    private var bellFadeTask: Task<Void, Never>?
+
+    private let heavyImpact = UIImpactFeedbackGenerator(style: .heavy)
+    private let mediumImpact = UIImpactFeedbackGenerator(style: .medium)
+    private let lightImpact = UIImpactFeedbackGenerator(style: .rigid)
+
     private init() {
-        audioSession = AVAudioSession.sharedInstance()
-        setupNotifications()
+        configureSession()
+        bellPlayer = loadPlayer(named: "Bell")
+        hornPlayer = loadPlayer(named: "Horn")
+        clapperPlayer = loadPlayer(named: "Clackers")
+        tickPlayer = try? AVAudioPlayer(data: Self.makeTickWAV())
+        tickPlayer?.prepareToPlay()
     }
-    
-    private func setupNotifications() {
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleInterruption),
-            name: AVAudioSession.interruptionNotification,
-            object: audioSession
-        )
-        
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleRouteChange),
-            name: AVAudioSession.routeChangeNotification,
-            object: audioSession
-        )
-    }
-    
-    @objc private func handleInterruption(notification: Notification) {
-        guard let userInfo = notification.userInfo,
-              let typeValue = userInfo[AVAudioSessionInterruptionTypeKey] as? UInt,
-              let type = AVAudioSession.InterruptionType(rawValue: typeValue) else {
-            return
-        }
-        
-        switch type {
-        case .began:
-            wasPlayingBeforeInterruption = true
-            Task { @MainActor in
-                onInterruptionBegan?()
-            }
-            
-        case .ended:
-            guard let optionsValue = userInfo[AVAudioSessionInterruptionOptionKey] as? UInt else {
-                Task { @MainActor in
-                    onInterruptionEnded?(false)
-                }
-                return
-            }
-            
-            let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
-            let shouldResume = options.contains(AVAudioSession.InterruptionOptions.shouldResume)
-            
-            Task { @MainActor in
-                onInterruptionEnded?(shouldResume && wasPlayingBeforeInterruption)
-            }
-            wasPlayingBeforeInterruption = false
-            
-        @unknown default:
-            break
+
+    private func configureSession() {
+        do {
+            // Configure only. Activation happens per cue, see `play`.
+            try audioSession.setCategory(.playback, mode: .default, options: [.mixWithOthers, .duckOthers])
+        } catch {
+            print("Failed to configure audio session: \(error)")
         }
     }
-    
-    @objc private func handleRouteChange(notification: Notification) {
-        guard let userInfo = notification.userInfo,
-              let reasonValue = userInfo[AVAudioSessionRouteChangeReasonKey] as? UInt,
-              let reason = AVAudioSession.RouteChangeReason(rawValue: reasonValue) else {
-            return
+
+    private func loadPlayer(named name: String) -> AVAudioPlayer? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "wav") else {
+            print("Missing sound resource: \(name).wav")
+            return nil
         }
-        
-        switch reason {
-        case .oldDeviceUnavailable:
-            Task { @MainActor in
-                onInterruptionBegan?()
-            }
-        default:
-            break
+        do {
+            let player = try AVAudioPlayer(contentsOf: url)
+            player.prepareToPlay()
+            return player
+        } catch {
+            print("Failed to load \(name).wav: \(error)")
+            return nil
         }
     }
-    
-    deinit {
-        NotificationCenter.default.removeObserver(self)
+
+    // MARK: - Cues
+
+    /// Start of a round. The sample rings for four seconds, so it is faded after two to
+    /// keep the music dip short.
+    func playBell() {
+        play(bellPlayer, volume: 0.9, hold: 2.5)
+        heavyImpact.impactOccurred()
+
+        bellFadeTask?.cancel()
+        bellFadeTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_900_000_000)
+            guard !Task.isCancelled else { return }
+            self?.bellPlayer?.setVolume(0, fadeDuration: 0.5)
+        }
+    }
+
+    /// End of a round and end of the session.
+    func playHorn() {
+        play(hornPlayer, volume: 1.0, hold: 1.7)
+        heavyImpact.impactOccurred()
+    }
+
+    /// Warning that the round is about to end.
+    func playClapper() {
+        play(clapperPlayer, volume: 0.9, hold: 1.1)
+        mediumImpact.impactOccurred()
+    }
+
+    /// One tick of the get-ready countdown. The hold bridges to the next tick so music
+    /// stays down through "3, 2, 1" and the bell rather than pumping.
+    func playCountdownTick() {
+        play(tickPlayer, volume: 0.8, hold: 1.2)
+        lightImpact.impactOccurred()
+    }
+
+    func prepareForSession() {
+        heavyImpact.prepare()
+        mediumImpact.prepare()
+        lightImpact.prepare()
+    }
+
+    /// Silences anything still sounding and hands audio focus back immediately.
+    func stopAll() {
+        releaseTask?.cancel()
+        bellFadeTask?.cancel()
+        release()
+    }
+
+    // MARK: - Session handling
+
+    private func play(_ player: AVAudioPlayer?, volume: Float, hold: TimeInterval) {
+        guard let player else { return }
+
+        do {
+            try audioSession.setActive(true)
+        } catch {
+            print("Failed to activate audio session: \(error)")
+        }
+
+        player.stop()
+        player.currentTime = 0
+        player.volume = volume
+        player.play()
+
+        scheduleRelease(after: hold)
+    }
+
+    private func scheduleRelease(after delay: TimeInterval) {
+        let deadline = Date().addingTimeInterval(delay)
+        guard deadline > releaseDeadline else { return }
+        releaseDeadline = deadline
+
+        releaseTask?.cancel()
+        releaseTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.release()
+        }
+    }
+
+    private func release() {
+        releaseDeadline = .distantPast
+        [bellPlayer, hornPlayer, clapperPlayer, tickPlayer].forEach { $0?.stop() }
+
+        do {
+            try audioSession.setActive(false, options: .notifyOthersOnDeactivation)
+        } catch {
+            print("Failed to deactivate audio session: \(error)")
+        }
+    }
+
+    // MARK: - Tick synthesis
+
+    /// A short 1 kHz blip with a fast attack and exponential decay, as 16-bit mono WAV data.
+    private static func makeTickWAV() -> Data {
+        let sampleRate = 44_100.0
+        let duration = 0.11
+        let frequency = 1_000.0
+        let frameCount = Int(sampleRate * duration)
+
+        var samples = [Int16]()
+        samples.reserveCapacity(frameCount)
+        for frame in 0..<frameCount {
+            let t = Double(frame) / sampleRate
+            let attack = min(1.0, t / 0.004)
+            let decay = exp(-t * 28.0)
+            let value = sin(2.0 * .pi * frequency * t) * attack * decay * 0.85
+            samples.append(Int16(max(-1.0, min(1.0, value)) * Double(Int16.max)))
+        }
+
+        let dataSize = UInt32(samples.count * MemoryLayout<Int16>.size)
+        var data = Data()
+
+        func append<T: FixedWidthInteger>(_ value: T) {
+            withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
+        }
+
+        data.append(contentsOf: Array("RIFF".utf8))
+        append(UInt32(36) + dataSize)
+        data.append(contentsOf: Array("WAVE".utf8))
+        data.append(contentsOf: Array("fmt ".utf8))
+        append(UInt32(16))                   // fmt chunk size
+        append(UInt16(1))                    // PCM
+        append(UInt16(1))                    // mono
+        append(UInt32(sampleRate))
+        append(UInt32(sampleRate) * 2)       // byte rate
+        append(UInt16(2))                    // block align
+        append(UInt16(16))                   // bits per sample
+        data.append(contentsOf: Array("data".utf8))
+        append(dataSize)
+        samples.forEach { append($0) }
+
+        return data
     }
 }

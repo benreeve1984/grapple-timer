@@ -2,364 +2,371 @@ import SwiftUI
 import UIKit
 
 struct HomeView: View {
-    @StateObject private var timerEngine = TimerEngine()
-    @StateObject private var configStore = ConfigStore.shared
-    @StateObject private var audioCue = AudioCue.shared
-    
-    @State private var selectedPreset: TimerPreset?
-    @State private var showingSession = false
+    @EnvironmentObject private var appCoordinator: AppCoordinator
+    @ObservedObject private var configStore = ConfigStore.shared
+
     @State private var showingSettings = false
-    @State private var errorMessage: String?
-    @State private var isLandscape = UIDevice.current.orientation.isLandscape
-    
+
     @State private var roundMinutes: Int = 5
     @State private var roundSeconds: Int = 0
     @State private var restMinutes: Int = 1
     @State private var restSeconds: Int = 0
     @State private var rounds: Int = 5
     @State private var clapperSeconds: Int = 10
-    
-    var totalRoundSeconds: Int {
-        roundMinutes * 60 + roundSeconds
+
+    // MARK: - Derived state
+
+    private var configuration: TimerConfiguration {
+        TimerConfiguration(
+            roundDuration: TimeInterval(roundMinutes * 60 + roundSeconds),
+            restDuration: TimeInterval(restMinutes * 60 + restSeconds),
+            rounds: rounds,
+            clapperTime: TimeInterval(clapperSeconds),
+            startDelay: 0
+        )
     }
-    
-    var totalRestSeconds: Int {
-        restMinutes * 60 + restSeconds
+
+    /// Why the session cannot start, or nil if it can.
+    private var validationMessage: String? {
+        let configuration = configuration
+        if configuration.roundDuration < TimerConfiguration.Limits.roundDuration.lowerBound {
+            return "Rounds need to be at least 5 seconds."
+        }
+        if configuration.clapperTime >= configuration.roundDuration {
+            return "The clapper has to be shorter than the round."
+        }
+        return configuration.isValid ? nil : "Check the round settings."
     }
-    
+
+    private var summary: String {
+        let configuration = configuration
+        let rest = configuration.restDuration > 0
+            ? "\(TimeFormat.duration(Int(configuration.restDuration))) rest"
+            : "no rest"
+        return "\(rest)  ·  \(TimeFormat.approximate(configuration.trainingDuration)) total"
+    }
+
+    private var selectedPreset: TimerPreset? {
+        configStore.preset(matching: configuration)
+    }
+
+    // MARK: - Body
+
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ScrollView {
-                VStack(spacing: 20) {
-                    if !isLandscape {
-                        presetsSection
-                    }
-                    
-                    controlsSection
-                    
-                    if let error = errorMessage {
-                        ErrorBanner(message: error, type: .warning)
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-                    
-                    startButton
-                    
-                    musicSection
+                VStack(spacing: 16) {
+                    header
+                    presetsRow
+                    durationCard
+                    countsCard
+                    musicButton
                 }
-                .padding(.vertical)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
             }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("Grapple Timer")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(action: { showingSettings = true }) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showingSettings = true
+                    } label: {
                         Image(systemName: "gearshape")
                     }
+                    .accessibilityLabel("Settings")
                 }
+            }
+            .safeAreaInset(edge: .bottom) {
+                startBar
             }
             .sheet(isPresented: $showingSettings) {
                 SettingsView()
             }
-            .fullScreenCover(isPresented: $showingSession) {
-                SessionView(timerEngine: timerEngine)
-            }
         }
-        .navigationViewStyle(.stack)
         .onAppear {
-            loadConfiguration()
-            setupTimerCallbacks()
+            load(configStore.currentConfiguration)
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
-            withAnimation {
-                isLandscape = UIDevice.current.orientation.isLandscape
+        .onChange(of: configStore.currentConfiguration) { _, newValue in
+            if !newValue.matchesRounds(of: configuration) {
+                load(newValue)
             }
         }
     }
-    
-    private var presetsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("PRESETS")
-                .font(.caption)
-                .fontWeight(.semibold)
-                .foregroundColor(.secondary)
-                .padding(.horizontal)
-            
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(configStore.presets) { preset in
-                        PresetChip(
-                            preset: preset,
-                            isSelected: selectedPreset?.id == preset.id,
-                            action: {
-                                selectPreset(preset)
-                            }
-                        )
+
+    // MARK: - Sections
+
+    private var header: some View {
+        VStack(spacing: 4) {
+            Text("\(rounds) × \(TimeFormat.duration(Int(configuration.roundDuration)))")
+                .font(.system(size: 56, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .minimumScaleFactor(0.5)
+                .lineLimit(1)
+                .contentTransition(.numericText())
+
+            Text(summary)
+                .font(.system(.subheadline, design: .rounded))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
+        .animation(.snappy(duration: 0.25), value: configuration)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var presetsRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                savePresetChip
+
+                ForEach(configStore.presets) { preset in
+                    PresetChip(
+                        title: preset.name,
+                        isSelected: selectedPreset?.id == preset.id
+                    ) {
+                        withAnimation(.snappy(duration: 0.25)) {
+                            load(preset.configuration)
+                        }
                     }
-                }
-                .padding(.horizontal)
-            }
-        }
-    }
-    
-    private var controlsSection: some View {
-        VStack(spacing: 24) {
-            HStack(spacing: 20) {
-                VStack(spacing: 8) {
-                    Text("ROUND")
-                        .font(.caption)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.secondary)
-                    
-                    HStack(spacing: 4) {
-                        Picker("Minutes", selection: $roundMinutes) {
-                            ForEach(0...10, id: \.self) { min in
-                                Text("\(min)").tag(min)
-                            }
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            withAnimation { configStore.deletePreset(preset) }
+                        } label: {
+                            Label("Delete Preset", systemImage: "trash")
                         }
-                        .pickerStyle(.wheel)
-                        .frame(width: 50, height: 100)
-                        .clipped()
-                        
-                        Text(":")
-                            .font(.title2)
-                        
-                        Picker("Seconds", selection: $roundSeconds) {
-                            ForEach(0...59, id: \.self) { sec in
-                                Text(String(format: "%02d", sec)).tag(sec)
-                            }
-                        }
-                        .pickerStyle(.wheel)
-                        .frame(width: 50, height: 100)
-                        .clipped()
                     }
+                    .accessibilityHint("Touch and hold to delete")
                 }
-                
-                VStack(spacing: 8) {
-                    Text("REST")
-                        .font(.caption)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.secondary)
-                    
-                    HStack(spacing: 4) {
-                        Picker("Minutes", selection: $restMinutes) {
-                            ForEach(0...5, id: \.self) { min in
-                                Text("\(min)").tag(min)
-                            }
-                        }
-                        .pickerStyle(.wheel)
-                        .frame(width: 50, height: 100)
-                        .clipped()
-                        
-                        Text(":")
-                            .font(.title2)
-                        
-                        Picker("Seconds", selection: $restSeconds) {
-                            ForEach(0...59, id: \.self) { sec in
-                                Text(String(format: "%02d", sec)).tag(sec)
-                            }
-                        }
-                        .pickerStyle(.wheel)
-                        .frame(width: 50, height: 100)
-                        .clipped()
+            }
+            .padding(.horizontal, 16)
+        }
+        .padding(.horizontal, -16)
+    }
+
+    /// Offered only while the dials show something that is not already a preset.
+    @ViewBuilder
+    private var savePresetChip: some View {
+                if selectedPreset == nil && validationMessage == nil {
+                    Button {
+                        withAnimation { _ = configStore.addPreset(for: configuration) }
+                    } label: {
+                        Label("Save", systemImage: "plus")
+                            .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .overlay(
+                                Capsule().strokeBorder(Color.accentColor.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                            )
+                            .foregroundStyle(Color.accentColor)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Save current settings as a preset")
+                    .transition(.scale.combined(with: .opacity))
                 }
-            }
-            
-            HStack(spacing: 30) {
-                ControlRow(
-                    label: "ROUNDS",
-                    value: $rounds,
-                    range: 1...20,
-                    unit: "rounds",
-                    step: 1
-                )
-                
-                ControlRow(
-                    label: "CLAPPER",
-                    value: $clapperSeconds,
-                    range: 0...30,
-                    unit: "seconds",
-                    step: 5
-                )
-            }
-        }
-        .padding(.horizontal)
     }
-    
-    private var startButton: some View {
-        Button(action: startSession) {
-            HStack {
-                Image(systemName: "play.fill")
-                Text("START SESSION")
-                    .fontWeight(.semibold)
-            }
-            .frame(maxWidth: .infinity)
-            .padding()
-            .background(Color.accentColor)
-            .foregroundColor(.white)
-            .cornerRadius(12)
+
+    private var durationCard: some View {
+        HStack(spacing: 0) {
+            DurationPicker(label: "ROUND", minutes: $roundMinutes, seconds: $roundSeconds, minuteRange: 0...20)
+
+            Divider()
+                .frame(height: 96)
+
+            DurationPicker(label: "REST", minutes: $restMinutes, seconds: $restSeconds, minuteRange: 0...10)
         }
-        .padding(.horizontal)
-        .disabled(!isConfigurationValid())
+        .card()
     }
-    
-    private var musicSection: some View {
-        VStack(spacing: 12) {
-            Button(action: openSpotifyPlaylist) {
-                HStack {
-                    Image(systemName: "music.note")
-                    Text("Open BJJ Playlist on Spotify")
-                        .fontWeight(.medium)
+
+    private var countsCard: some View {
+        VStack(spacing: 14) {
+            ControlRow(label: "Rounds", value: $rounds, range: 1...30, step: 1) { "\($0)" }
+
+            Divider()
+
+            ControlRow(label: "Clapper", value: $clapperSeconds, range: 0...30, step: 5) {
+                $0 == 0 ? "Off" : "\($0)s"
+            }
+
+            Text(clapperSeconds == 0
+                 ? "No warning before the end of a round."
+                 : "Clackers sound \(clapperSeconds) seconds before the end of each round.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .card()
+    }
+
+    private var musicButton: some View {
+        Button(action: openPlaylist) {
+            HStack(spacing: 12) {
+                Image(systemName: "music.note")
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(Color.green.opacity(0.18)))
+                    .foregroundStyle(.green)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(configStore.settings.customPlaylistURL == nil ? "Open BJJ Playlist on Spotify" : "Open My Playlist")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.primary)
+                    Text("Music dips for the bell, clackers and horn")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
-                .frame(maxWidth: .infinity)
-                .padding()
-                .background(Color.green.opacity(0.1))
-                .foregroundColor(.green)
-                .cornerRadius(12)
+
+                Spacer(minLength: 8)
+
+                Image(systemName: "arrow.up.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
             }
-            .padding(.horizontal)
-            
-            Text("Music will play in the background and duck for timer sounds")
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .padding(.horizontal)
+            .card()
         }
+        .buttonStyle(.plain)
     }
-    
-    private func selectPreset(_ preset: TimerPreset) {
-        selectedPreset = preset
-        let config = preset.configuration
-        roundMinutes = Int(config.roundDuration) / 60
-        roundSeconds = Int(config.roundDuration) % 60
-        restMinutes = Int(config.restDuration) / 60
-        restSeconds = Int(config.restDuration) % 60
-        rounds = config.rounds
-        clapperSeconds = Int(config.clapperTime)
+
+    private var startBar: some View {
+        VStack(spacing: 8) {
+            if let validationMessage {
+                Text(validationMessage)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.coral)
+            }
+
+            Button {
+                appCoordinator.startSession(configuration)
+            } label: {
+                Label("Start", systemImage: "play.fill")
+                    .font(.system(.title3, design: .rounded).weight(.bold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 58)
+                    .background(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(validationMessage == nil ? Color.accentColor : Color(.systemGray3))
+                    )
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+            .disabled(validationMessage != nil)
+            .accessibilityLabel("Start session")
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+        .background(.bar)
     }
-    
-    private func loadConfiguration() {
-        let config = configStore.currentConfiguration
-        roundMinutes = Int(config.roundDuration) / 60
-        roundSeconds = Int(config.roundDuration) % 60
-        restMinutes = Int(config.restDuration) / 60
-        restSeconds = Int(config.restDuration) % 60
-        rounds = config.rounds
-        clapperSeconds = Int(config.clapperTime)
+
+    // MARK: - Actions
+
+    private func load(_ configuration: TimerConfiguration) {
+        let round = Int(configuration.roundDuration)
+        let rest = Int(configuration.restDuration)
+        roundMinutes = min(round / 60, 20)
+        roundSeconds = round % 60
+        restMinutes = min(rest / 60, 10)
+        restSeconds = rest % 60
+        rounds = min(max(configuration.rounds, 1), 30)
+        clapperSeconds = min(Int(configuration.clapperTime) / 5 * 5, 30)
     }
-    
-    private func isConfigurationValid() -> Bool {
-        return totalRoundSeconds > 0 && 
-               totalRestSeconds > 0 && 
-               rounds > 0 &&
-               clapperSeconds < totalRoundSeconds
-    }
-    
-    private func startSession() {
-        guard isConfigurationValid() else {
-            errorMessage = "Invalid configuration. Check your settings."
+
+    private func openPlaylist() {
+        if let custom = configStore.settings.customPlaylistURL {
+            UIApplication.shared.open(custom)
             return
         }
-        
-        let config = TimerConfiguration(
-            roundDuration: TimeInterval(totalRoundSeconds),
-            restDuration: TimeInterval(totalRestSeconds),
-            rounds: rounds,
-            clapperTime: TimeInterval(clapperSeconds),
-            startDelay: configStore.settings.enableStartDelay ? 3 : 0
-        )
-        
-        configStore.currentConfiguration = config
-        timerEngine.start(configuration: config)
-        showingSession = true
-    }
-    
-    private func setupTimerCallbacks() {
-        timerEngine.onPhaseChange = { oldPhase, newPhase in
-            Task {
-                await handlePhaseChange(from: oldPhase, to: newPhase)
-            }
-        }
-        
-        timerEngine.onClapper = {
-            audioCue.playClapper()
-        }
-    }
-    
-    private func openSpotifyPlaylist() {
-        // Open the BJJ playlist in Spotify
-        let playlistURI = "spotify:playlist:4f9dMrkjEdxAWD4amTEVhm" // BJJ playlist
-        
-        if let url = URL(string: playlistURI), UIApplication.shared.canOpenURL(url) {
-            UIApplication.shared.open(url)
-        } else if let webURL = URL(string: "https://open.spotify.com/playlist/4f9dMrkjEdxAWD4amTEVhm?si=caea09ce81e54dfd") {
-            // Fallback to web URL if Spotify app is not installed
+
+        if let appURL = URL(string: AppSettings.defaultPlaylistAppURL), UIApplication.shared.canOpenURL(appURL) {
+            UIApplication.shared.open(appURL)
+        } else if let webURL = URL(string: AppSettings.defaultPlaylistWebURL) {
             UIApplication.shared.open(webURL)
-        }
-    }
-    
-    private func handlePhaseChange(from oldPhase: Phase, to newPhase: Phase) async {
-        switch newPhase {
-        case .work:
-            audioCue.playBell()  // Bell at start of round
-            // Music continues playing in the background
-            
-        case .rest:
-            audioCue.playHorn()  // Horn at end of round
-            // Music continues playing in the background
-            
-        case .done:
-            audioCue.playHorn()
-            // Music continues playing in the background
-            
-        case .starting:
-            audioCue.playStartCountdown()
-            // Music continues playing in the background
-            
-        default:
-            break
         }
     }
 }
 
 struct SettingsView: View {
-    @StateObject private var configStore = ConfigStore.shared
+    @ObservedObject private var configStore = ConfigStore.shared
     @Environment(\.dismiss) private var dismiss
-    
+
+    @State private var confirmingReset = false
+
+    private var versionText: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(version) (\(build))"
+    }
+
     var body: some View {
-        NavigationView {
+        NavigationStack {
             Form {
+                Section {
+                    Picker("Get Ready Countdown", selection: $configStore.settings.startDelaySeconds) {
+                        ForEach(AppSettings.startDelayOptions, id: \.self) { seconds in
+                            Text(seconds == 0 ? "Off" : "\(seconds) seconds").tag(seconds)
+                        }
+                    }
+                } header: {
+                    Text("Timer")
+                } footer: {
+                    Text("Time to put the phone down before the first bell. The last three seconds tick.")
+                }
+
                 Section("Display") {
                     Toggle("Keep Screen Awake", isOn: $configStore.settings.keepScreenAwake)
-                    Toggle("Show Tenths of Seconds", isOn: $configStore.settings.showTenths)
+                    Toggle("Show Tenths in Last Minute", isOn: $configStore.settings.showTenths)
                 }
-                
-                Section("Timer") {
-                    Toggle("Enable Start Delay (3s)", isOn: $configStore.settings.enableStartDelay)
-                }
-                
-                Section("Music") {
-                    Text("Background music will automatically duck when timer sounds play")
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
-                }
-                
+
                 Section {
-                    Button("Reset to Defaults") {
-                        configStore.resetToDefaults()
+                    TextField("Playlist link (optional)", text: $configStore.settings.playlistLink)
+                        .keyboardType(.URL)
+                        .textContentType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                    if configStore.settings.hasInvalidPlaylistLink {
+                        Label("Use an https:// link or a spotify: URI.", systemImage: "exclamationmark.circle")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.coral)
                     }
-                    .foregroundColor(.red)
+                } header: {
+                    Text("Music")
+                } footer: {
+                    Text("Paste a link to your own playlist from Spotify, Apple Music or anywhere else. Leave empty to use the built-in BJJ playlist. Music dips while a timer sound plays, then returns to full volume.")
+                }
+
+                Section {
+                    Button("Reset to Defaults", role: .destructive) {
+                        confirmingReset = true
+                    }
+                } footer: {
+                    Text("With the app in the background or the phone locked, the bell, clackers and horn arrive as notifications. These follow the silent switch and Focus.\n\nVersion \(versionText)")
                 }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") {
                         dismiss()
                     }
+                    .fontWeight(.semibold)
                 }
             }
+            .confirmationDialog(
+                "Reset all settings and presets?",
+                isPresented: $confirmingReset,
+                titleVisibility: .visible
+            ) {
+                Button("Reset", role: .destructive) {
+                    configStore.resetToDefaults()
+                }
+            } message: {
+                Text("Your saved presets and playlist link will be removed.")
+            }
         }
-        .navigationViewStyle(.stack)
     }
 }
